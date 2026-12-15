@@ -1,39 +1,54 @@
-"""Small helpers shared by all the screens.
-
-Every screen opens its window with run_window(), which also tidies up when
-the window closes. That tidy-up matters because the dashboard opens one
-window after another: any timer (root.after) still waiting when a window
-closes would otherwise go off later, while the NEXT window is open, and fail
-with "invalid command name" errors.
-"""
+"""Shared Tkinter window manager: one hidden Tk root, many Toplevel screens."""
 
 import tkinter as tk
 
+_app_root = None
 
-def cancel_pending_jobs(root):
-    """Cancel every timer (root.after) that is still waiting in this window."""
+
+def get_app_root():
+    global _app_root
+    if _app_root is None:
+        _app_root = tk.Tk()
+        _app_root.withdraw()
+    return _app_root
+
+
+def cancel_pending_jobs():
+    if _app_root is None:
+        return
     try:
-        for job in root.tk.splitlist(root.tk.call("after", "info")):
-            root.tk.call("after", "cancel", job)
+        jobs = _app_root.tk.splitlist(_app_root.tk.call("after", "info"))
+        for job in jobs:
+            _app_root.tk.call("after", "cancel", job)
     except tk.TclError:
         pass
 
 
 def run_window(build):
-    """Open a window, run it until it closes, then clean up.
-
-    `build` is a function that takes the new window and builds a screen in it,
-    for example:  lambda root: WeatherScreen(root, WeatherService())
-    Returns whatever `build` returned, so the caller can read results from it.
-    """
-    root = tk.Tk()
+    """Build a screen in a Toplevel and wait until that screen closes."""
+    app_root = get_app_root()
+    window = tk.Toplevel(app_root)
+    screen = None
     try:
-        screen = build(root)
-        root.mainloop()
+        screen = build(window)
+        app_root.wait_window(window)
+        return screen
     finally:
-        cancel_pending_jobs(root)
+        cancel_pending_jobs()
         try:
-            root.destroy()      # also covers a screen that failed to build
+            if window.winfo_exists():
+                window.destroy()
         except tk.TclError:
-            pass                # it had already closed normally
-    return screen
+            pass
+
+
+def shutdown():
+    """Destroy the shared Tk root after the dashboard exits."""
+    global _app_root
+    if _app_root is not None:
+        cancel_pending_jobs()
+        try:
+            _app_root.destroy()
+        except tk.TclError:
+            pass
+        _app_root = None
