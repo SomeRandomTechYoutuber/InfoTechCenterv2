@@ -1,5 +1,6 @@
 """Main car dashboard launcher."""
-
+import sys
+print(sys.executable)
 import traceback
 
 import welcome_screen
